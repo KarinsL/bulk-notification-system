@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Notification.Contracts;
 using Notification.Infrastructure.Data;
@@ -35,7 +36,8 @@ public static class CampaignEndpoints
         return Results.Ok(items);
     }
 
-    static async Task<IResult> CreateCampaign(CreateCampaignRequest req, NotificationDbContext db, ILogger<Program> log)
+    static async Task<IResult> CreateCampaign(CreateCampaignRequest req, NotificationDbContext db,
+        IHubContext<CampaignHub> hub, ILogger<Program> log)
     {
         var errors = new Dictionary<string, string[]>();
         if (string.IsNullOrWhiteSpace(req.Name)) errors["name"] = ["Tên chiến dịch không được để trống."];
@@ -62,6 +64,7 @@ public static class CampaignEndpoints
             campaign.Id, campaign.Name, campaign.Deliveries.Count);
 
         var dto = (await QueryCampaigns(db, campaign.Id))[0];
+        await hub.Clients.All.SendAsync(HubEvents.CampaignCreated, dto);
         return Results.Created($"/campaigns/{campaign.Id}", dto);
     }
 
