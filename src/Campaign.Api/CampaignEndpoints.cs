@@ -12,6 +12,27 @@ public static class CampaignEndpoints
         var group = app.MapGroup("/campaigns");
         group.MapPost("/", CreateCampaign);
         group.MapGet("/", async (NotificationDbContext db) => await QueryCampaigns(db));
+        group.MapGet("/{id:guid}", GetCampaign);
+        group.MapGet("/{id:guid}/deliveries", GetDeliveries);
+    }
+
+    static async Task<IResult> GetCampaign(Guid id, NotificationDbContext db)
+    {
+        var found = await QueryCampaigns(db, id);
+        return found.Count == 0 ? Results.NotFound() : Results.Ok(found[0]);
+    }
+
+    static async Task<IResult> GetDeliveries(Guid id, NotificationDbContext db)
+    {
+        if (!await db.Campaigns.AnyAsync(c => c.Id == id)) return Results.NotFound();
+
+        var items = await db.Deliveries.AsNoTracking()
+            .Where(d => d.CampaignId == id)
+            .OrderBy(d => d.Recipient)
+            .Select(d => new DeliveryDto(d.Id, d.Recipient, d.RecipientName, d.Status, d.Attempts,
+                d.LastError, d.ProcessedBy, d.SentAt, d.UpdatedAt))
+            .ToListAsync();
+        return Results.Ok(items);
     }
 
     static async Task<IResult> CreateCampaign(CreateCampaignRequest req, NotificationDbContext db, ILogger<Program> log)

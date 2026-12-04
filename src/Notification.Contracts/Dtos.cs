@@ -20,3 +20,14 @@ public record CampaignDto(
     int Failed,
     DateTimeOffset CreatedAt,
     DateTimeOffset? StartedAt);
+
+public record DeliveryDto(
+    Guid Id,
+    string Recipient,
+    string? RecipientName,
+    DeliveryStatus Status,
+    int Attempts,
+    string? LastError,
+    string? ProcessedBy,
+    DateTimeOffset? SentAt,
+    DateTimeOffset UpdatedAt);

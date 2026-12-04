@@ -14,3 +14,10 @@ Content-Type: application/json
 
 ### Danh sách chiến dịch
 GET {{api}}/campaigns
+
+### Chi tiết chiến dịch (thay id lấy từ kết quả tạo)
+@id = 00000000-0000-0000-0000-000000000000
+GET {{api}}/campaigns/{{id}}
+
+### Kết quả gửi của từng người nhận
+GET {{api}}/campaigns/{{id}}/deliveries
