@@ -1,0 +1,7 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Campaign.Api/Campaign.Api.csproj" />
+    <Project Path="src/Notification.Contracts/Notification.Contracts.csproj" />
+    <Project Path="src/Notification.Infrastructure/Notification.Infrastructure.csproj" />
+  </Folder>
+</Solution>
