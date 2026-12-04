@@ -18,3 +18,15 @@ Admin Client -> Campaign API -> RabbitMQ -> Notification Workers
 | `src/Notification.Contracts` | Kiểu dữ liệu dùng chung (DTO, thông điệp) |
 | `src/Notification.Infrastructure` | Truy cập dữ liệu dùng chung |
 | `src/Campaign.Api` | ASP.NET Core Minimal API tiếp nhận chiến dịch |
+
+## Chạy thử
+
+```bash
+docker compose up -d postgres
+dotnet run --project src/Campaign.Api
+```
+
+API chạy tại `http://localhost:5080`. Dùng file `src/Campaign.Api/Campaign.Api.http`
+(VS Code REST Client hoặc Visual Studio) để gửi thử request.
+
+SignalR hub: `http://localhost:5080/hubs/campaigns`, sự kiện `CampaignCreated`.
