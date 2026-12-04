@@ -1,0 +1,16 @@
+@api = http://localhost:5080
+
+### Tạo chiến dịch, nhập danh sách người nhận
+POST {{api}}/campaigns
+Content-Type: application/json
+
+{
+  "name": "Thông báo lịch thi",
+  "title": "Lịch thi học kỳ 1",
+  "content": "Lịch thi môn Phát triển ứng dụng phân tán đã được cập nhật.",
+  "channel": "Email",
+  "recipients": ["a@example.com", "b@example.com", "khong-hop-le"]
+}
+
+### Danh sách chiến dịch
+GET {{api}}/campaigns

@@ -1,0 +1,77 @@
+using Microsoft.EntityFrameworkCore;
+using Notification.Contracts;
+using Notification.Infrastructure.Data;
+using CampaignEntity = Notification.Infrastructure.Data.Campaign;
+
+namespace Campaign.Api;
+
+public static class CampaignEndpoints
+{
+    public static void MapCampaignEndpoints(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/campaigns");
+        group.MapPost("/", CreateCampaign);
+        group.MapGet("/", async (NotificationDbContext db) => await QueryCampaigns(db));
+    }
+
+    static async Task<IResult> CreateCampaign(CreateCampaignRequest req, NotificationDbContext db, ILogger<Program> log)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (string.IsNullOrWhiteSpace(req.Name)) errors["name"] = ["Tên chiến dịch không được để trống."];
+        if (string.IsNullOrWhiteSpace(req.Title)) errors["title"] = ["Tiêu đề không được để trống."];
+        if (string.IsNullOrWhiteSpace(req.Content)) errors["content"] = ["Nội dung không được để trống."];
+        if (errors.Count > 0) return Results.ValidationProblem(errors);
+
+        var now = DateTimeOffset.UtcNow;
+        var campaign = new CampaignEntity
+        {
+            Id = Guid.CreateVersion7(),
+            Name = req.Name.Trim(),
+            Title = req.Title.Trim(),
+            Content = req.Content.Trim(),
+            Channel = req.Channel,
+            CreatedAt = now
+        };
+        foreach (var r in (req.Recipients ?? []).Select(x => x.Trim()).Where(x => x != "").Distinct())
+            campaign.Deliveries.Add(new Delivery { Id = Guid.CreateVersion7(), Recipient = r, UpdatedAt = now });
+
+        db.Campaigns.Add(campaign);
+        await db.SaveChangesAsync();
+        log.LogInformation("Created campaign {CampaignId} '{Name}' with {Count} recipients",
+            campaign.Id, campaign.Name, campaign.Deliveries.Count);
+
+        var dto = (await QueryCampaigns(db, campaign.Id))[0];
+        return Results.Created($"/campaigns/{campaign.Id}", dto);
+    }
+
+    static async Task<List<CampaignDto>> QueryCampaigns(NotificationDbContext db, Guid? id = null)
+    {
+        var q = db.Campaigns.AsNoTracking();
+        if (id is not null) q = q.Where(c => c.Id == id);
+
+        var rows = await q
+            .OrderByDescending(c => c.CreatedAt)
+            .Select(c => new
+            {
+                c,
+                Pending = c.Deliveries.Count(d => d.Status == DeliveryStatus.Pending),
+                Sent = c.Deliveries.Count(d => d.Status == DeliveryStatus.Sent),
+                Failed = c.Deliveries.Count(d => d.Status == DeliveryStatus.Failed)
+            })
+            .ToListAsync();
+
+        return rows.Select(r => new CampaignDto(
+            r.c.Id, r.c.Name, r.c.Title, r.c.Content, r.c.Channel,
+            StatusOf(r.c.StartedAt, r.Pending, r.Failed),
+            r.Pending + r.Sent + r.Failed, r.Pending, r.Sent, r.Failed,
+            r.c.CreatedAt, r.c.StartedAt)).ToList();
+    }
+
+    // Trạng thái chiến dịch được suy ra từ số liệu delivery, không lưu riêng
+    // nên không bị lệch khi nhiều worker cùng cập nhật.
+    static CampaignStatus StatusOf(DateTimeOffset? startedAt, int pending, int failed) =>
+        startedAt is null ? CampaignStatus.Draft
+        : pending > 0 ? CampaignStatus.Running
+        : failed > 0 ? CampaignStatus.CompletedWithErrors
+        : CampaignStatus.Completed;
+}
