@@ -5,7 +5,10 @@ public record CreateCampaignRequest(
     string Title,
     string Content,
     NotificationChannel Channel,
-    List<string>? Recipients);
+    List<string>? Recipients,
+    List<string>? Groups);
+
+public record ContactDto(int Id, string Name, string Email, string Phone, string Group);
 
 public record CampaignDto(
     Guid Id,

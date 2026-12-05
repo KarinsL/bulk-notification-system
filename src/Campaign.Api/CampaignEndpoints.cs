@@ -55,8 +55,15 @@ public static class CampaignEndpoints
             Channel = req.Channel,
             CreatedAt = now
         };
-        foreach (var r in (req.Recipients ?? []).Select(x => x.Trim()).Where(x => x != "").Distinct())
-            campaign.Deliveries.Add(new Delivery { Id = Guid.CreateVersion7(), Recipient = r, UpdatedAt = now });
+        // Người nhận = danh sách nhập tay + danh bạ thuộc các nhóm được chọn (lấy email hoặc SĐT theo kênh).
+        var groups = req.Groups ?? [];
+        var contacts = await db.Contacts.Where(c => groups.Contains(c.Group)).ToListAsync();
+        var targets = (req.Recipients ?? []).Select(x => (Address: x.Trim(), Name: (string?)null))
+            .Concat(contacts.Select(c => (Address: req.Channel == NotificationChannel.Email ? c.Email : c.Phone, Name: (string?)c.Name)))
+            .Where(t => t.Address != "")
+            .DistinctBy(t => t.Address);
+        foreach (var (address, name) in targets)
+            campaign.Deliveries.Add(new Delivery { Id = Guid.CreateVersion7(), Recipient = address, RecipientName = name, UpdatedAt = now });
 
         db.Campaigns.Add(campaign);
         await db.SaveChangesAsync();

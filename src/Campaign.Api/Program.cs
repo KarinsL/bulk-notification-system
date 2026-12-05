@@ -16,6 +16,12 @@ using (var scope = app.Services.CreateScope())
 
 app.MapGet("/", () => "Campaign API is running");
 app.MapCampaignEndpoints();
+app.MapGet("/contacts", async (string? group, NotificationDbContext db) =>
+    await db.Contacts.AsNoTracking()
+        .Where(c => group == null || c.Group == group)
+        .OrderBy(c => c.Id)
+        .Select(c => new ContactDto(c.Id, c.Name, c.Email, c.Phone, c.Group))
+        .ToListAsync());
 app.MapHub<CampaignHub>(HubEvents.HubPath);
 
 app.Run();

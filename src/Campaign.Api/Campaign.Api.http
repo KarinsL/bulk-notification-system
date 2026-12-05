@@ -12,6 +12,21 @@ Content-Type: application/json
   "recipients": ["a@example.com", "b@example.com", "khong-hop-le"]
 }
 
+### Danh bạ có sẵn (lọc theo nhóm: SinhVien, GiangVien, LoiTest)
+GET {{api}}/contacts?group=SinhVien
+
+### Tạo chiến dịch, chọn người nhận theo nhóm danh bạ
+POST {{api}}/campaigns
+Content-Type: application/json
+
+{
+  "name": "Nhắc nộp bài tập lớn",
+  "title": "Hạn nộp bài tập lớn",
+  "content": "Hạn nộp bài tập lớn là ngày 08/01.",
+  "channel": "Sms",
+  "groups": ["SinhVien", "LoiTest"]
+}
+
 ### Danh sách chiến dịch
 GET {{api}}/campaigns
 
