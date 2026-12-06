@@ -8,6 +8,8 @@ namespace Campaign.Api;
 
 public static class CampaignEndpoints
 {
+    const int MaxRecipients = 10_000;
+
     public static void MapCampaignEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/campaigns");
@@ -40,9 +42,15 @@ public static class CampaignEndpoints
         IHubContext<CampaignHub> hub, ILogger<Program> log)
     {
         var errors = new Dictionary<string, string[]>();
-        if (string.IsNullOrWhiteSpace(req.Name)) errors["name"] = ["Tên chiến dịch không được để trống."];
-        if (string.IsNullOrWhiteSpace(req.Title)) errors["title"] = ["Tiêu đề không được để trống."];
-        if (string.IsNullOrWhiteSpace(req.Content)) errors["content"] = ["Nội dung không được để trống."];
+        if (string.IsNullOrWhiteSpace(req.Name) || req.Name.Length > 200) errors["name"] = ["Tên chiến dịch bắt buộc, tối đa 200 ký tự."];
+        if (string.IsNullOrWhiteSpace(req.Title) || req.Title.Length > 200) errors["title"] = ["Tiêu đề bắt buộc, tối đa 200 ký tự."];
+        if (string.IsNullOrWhiteSpace(req.Content) || req.Content.Length > 2000) errors["content"] = ["Nội dung bắt buộc, tối đa 2000 ký tự."];
+        if (!Enum.IsDefined(req.Channel)) errors["channel"] = ["Kênh gửi phải là Email hoặc Sms."];
+
+        var groups = req.Groups ?? [];
+        var knownGroups = await db.Contacts.Select(c => c.Group).Distinct().ToListAsync();
+        var unknown = groups.Except(knownGroups).ToList();
+        if (unknown.Count > 0) errors["groups"] = [$"Không có nhóm danh bạ: {string.Join(", ", unknown)}."];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
 
         var now = DateTimeOffset.UtcNow;
@@ -56,7 +64,6 @@ public static class CampaignEndpoints
             CreatedAt = now
         };
         // Người nhận = danh sách nhập tay + danh bạ thuộc các nhóm được chọn (lấy email hoặc SĐT theo kênh).
-        var groups = req.Groups ?? [];
         var contacts = await db.Contacts.Where(c => groups.Contains(c.Group)).ToListAsync();
         var targets = (req.Recipients ?? []).Select(x => (Address: x.Trim(), Name: (string?)null))
             .Concat(contacts.Select(c => (Address: req.Channel == NotificationChannel.Email ? c.Email : c.Phone, Name: (string?)c.Name)))
@@ -64,6 +71,11 @@ public static class CampaignEndpoints
             .DistinctBy(t => t.Address);
         foreach (var (address, name) in targets)
             campaign.Deliveries.Add(new Delivery { Id = Guid.CreateVersion7(), Recipient = address, RecipientName = name, UpdatedAt = now });
+
+        if (campaign.Deliveries.Count == 0)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["recipients"] = ["Cần ít nhất một người nhận."] });
+        if (campaign.Deliveries.Count > MaxRecipients)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["recipients"] = [$"Tối đa {MaxRecipients} người nhận mỗi chiến dịch."] });
 
         db.Campaigns.Add(campaign);
         await db.SaveChangesAsync();
