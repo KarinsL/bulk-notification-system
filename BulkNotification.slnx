@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Admin.Client/Admin.Client.csproj" />
     <Project Path="src/Campaign.Api/Campaign.Api.csproj" />
     <Project Path="src/Notification.Contracts/Notification.Contracts.csproj" />
     <Project Path="src/Notification.Infrastructure/Notification.Infrastructure.csproj" />
