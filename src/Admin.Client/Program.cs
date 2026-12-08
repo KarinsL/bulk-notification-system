@@ -1,4 +1,5 @@
 ﻿using System.Net.Http.Json;
+using System.Text.Json;
 using Notification.Contracts;
 
 Console.OutputEncoding = System.Text.Encoding.UTF8;
@@ -14,6 +15,7 @@ while (true)
     Console.WriteLine("""
 
         ===== QUẢN LÝ CHIẾN DỊCH THÔNG BÁO =====
+        1. Tạo chiến dịch
         2. Danh sách chiến dịch
         0. Thoát
         """);
@@ -22,6 +24,7 @@ while (true)
     {
         switch (choice)
         {
+            case "1": await CreateCampaign(); break;
             case "2": await ListCampaigns(); break;
             case "0": return;
             default: Console.WriteLine("Lựa chọn không hợp lệ."); break;
@@ -31,6 +34,29 @@ while (true)
     {
         Console.WriteLine($"Không gọi được API ({apiUrl}): {ex.Message}");
     }
+}
+
+async Task CreateCampaign()
+{
+    var name = Ask("Tên chiến dịch");
+    var title = Ask("Tiêu đề");
+    var content = Ask("Nội dung");
+    var channel = Ask("Kênh (1=Email, 2=Sms)") == "2" ? NotificationChannel.Sms : NotificationChannel.Email;
+
+    // Người nhận: chọn theo nhóm danh bạ và/hoặc nhập tay.
+    var contacts = await http.GetFromJsonAsync<List<ContactDto>>("/contacts") ?? [];
+    Console.WriteLine("Nhóm danh bạ có sẵn:");
+    foreach (var g in contacts.GroupBy(c => c.Group))
+        Console.WriteLine($"  - {g.Key}: {g.Count()} liên hệ");
+    var groups = Split(Ask("Chọn nhóm (cách nhau bởi dấu phẩy, Enter để bỏ qua)"));
+    var kind = channel == NotificationChannel.Email ? "email" : "số điện thoại";
+    var recipients = Split(Ask($"Nhập thêm {kind} người nhận (cách nhau bởi dấu phẩy, Enter để bỏ qua)"));
+
+    var res = await http.PostAsJsonAsync("/campaigns",
+        new CreateCampaignRequest(name, title, content, channel, recipients, groups));
+    var created = await ReadOrPrintError<CampaignDto>(res);
+    if (created is not null)
+        Console.WriteLine($"Đã tạo chiến dịch '{created.Name}' với {created.Total} người nhận (Id: {created.Id}).");
 }
 
 async Task<List<CampaignDto>> ListCampaigns()
@@ -50,6 +76,33 @@ static string Ask(string label)
 {
     Console.Write($"{label}: ");
     return Console.ReadLine()?.Trim() ?? "";
+}
+
+static List<string> Split(string s) =>
+    s.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+
+// In lỗi trả về từ API (ProblemDetails / ValidationProblem) thay vì ném ngoại lệ.
+static async Task<T?> ReadOrPrintError<T>(HttpResponseMessage res)
+{
+    if (res.IsSuccessStatusCode) return await res.Content.ReadFromJsonAsync<T>();
+
+    Console.WriteLine($"Lỗi {(int)res.StatusCode} ({res.StatusCode})");
+    var body = await res.Content.ReadAsStringAsync();
+    try
+    {
+        using var doc = JsonDocument.Parse(body);
+        if (doc.RootElement.TryGetProperty("errors", out var errors))
+            foreach (var field in errors.EnumerateObject())
+                foreach (var msg in field.Value.EnumerateArray())
+                    Console.WriteLine($"  - {field.Name}: {msg.GetString()}");
+        else if (doc.RootElement.TryGetProperty("detail", out var detail))
+            Console.WriteLine($"  {detail.GetString()}");
+    }
+    catch (JsonException)
+    {
+        if (body != "") Console.WriteLine($"  {body}");
+    }
+    return default;
 }
 
 static string Cut(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
