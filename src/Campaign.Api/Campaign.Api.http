@@ -34,5 +34,8 @@ GET {{api}}/campaigns
 @id = 00000000-0000-0000-0000-000000000000
 GET {{api}}/campaigns/{{id}}
 
-### Kết quả gửi của từng người nhận
-GET {{api}}/campaigns/{{id}}/deliveries
+### Kết quả gửi của từng người nhận (phân trang)
+GET {{api}}/campaigns/{{id}}/deliveries?page=1&pageSize=20
+
+### Chỉ xem các job thất bại
+GET {{api}}/campaigns/{{id}}/deliveries?status=Failed

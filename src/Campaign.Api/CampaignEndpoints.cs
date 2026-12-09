@@ -25,17 +25,23 @@ public static class CampaignEndpoints
         return found.Count == 0 ? Results.NotFound() : Results.Ok(found[0]);
     }
 
-    static async Task<IResult> GetDeliveries(Guid id, NotificationDbContext db)
+    static async Task<IResult> GetDeliveries(Guid id, DeliveryStatus? status, int? page, int? pageSize, NotificationDbContext db)
     {
         if (!await db.Campaigns.AnyAsync(c => c.Id == id)) return Results.NotFound();
 
-        var items = await db.Deliveries.AsNoTracking()
-            .Where(d => d.CampaignId == id)
+        var p = Math.Max(page ?? 1, 1);
+        var size = Math.Clamp(pageSize ?? 50, 1, 500);
+        var q = db.Deliveries.AsNoTracking().Where(d => d.CampaignId == id);
+        if (status is not null) q = q.Where(d => d.Status == status);
+
+        var total = await q.CountAsync();
+        var items = await q
             .OrderBy(d => d.Recipient)
+            .Skip((p - 1) * size).Take(size)
             .Select(d => new DeliveryDto(d.Id, d.Recipient, d.RecipientName, d.Status, d.Attempts,
                 d.LastError, d.ProcessedBy, d.SentAt, d.UpdatedAt))
             .ToListAsync();
-        return Results.Ok(items);
+        return Results.Ok(new PagedResult<DeliveryDto>(items, p, size, total));
     }
 
     static async Task<IResult> CreateCampaign(CreateCampaignRequest req, NotificationDbContext db,

@@ -17,6 +17,8 @@ while (true)
         ===== QUẢN LÝ CHIẾN DỊCH THÔNG BÁO =====
         1. Tạo chiến dịch
         2. Danh sách chiến dịch
+        3. Chi tiết chiến dịch
+        4. Tra cứu kết quả gửi
         0. Thoát
         """);
     var choice = Ask("Chọn");
@@ -26,6 +28,8 @@ while (true)
         {
             case "1": await CreateCampaign(); break;
             case "2": await ListCampaigns(); break;
+            case "3": await ShowCampaign(); break;
+            case "4": await ShowDeliveries(); break;
             case "0": return;
             default: Console.WriteLine("Lựa chọn không hợp lệ."); break;
         }
@@ -70,6 +74,62 @@ async Task<List<CampaignDto>> ListCampaigns()
     }
     if (list.Count == 0) Console.WriteLine("(chưa có chiến dịch)");
     return list;
+}
+
+async Task<CampaignDto?> PickCampaign()
+{
+    var list = await ListCampaigns();
+    if (list.Count == 0) return null;
+    if (int.TryParse(Ask("Chọn chiến dịch số"), out var n) && n >= 1 && n <= list.Count) return list[n - 1];
+    Console.WriteLine("Số thứ tự không hợp lệ.");
+    return null;
+}
+
+async Task ShowCampaign()
+{
+    var picked = await PickCampaign();
+    if (picked is null) return;
+    var c = await ReadOrPrintError<CampaignDto>(await http.GetAsync($"/campaigns/{picked.Id}"));
+    if (c is null) return;
+    Console.WriteLine($"""
+        Id         : {c.Id}
+        Tên        : {c.Name}
+        Tiêu đề    : {c.Title}
+        Nội dung   : {c.Content}
+        Kênh       : {c.Channel}
+        Trạng thái : {c.Status}
+        Tạo lúc    : {c.CreatedAt.ToLocalTime():dd/MM/yyyy HH:mm:ss}
+        Bắt đầu    : {c.StartedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss") ?? "-"}
+        Tổng {c.Total} | Pending {c.Pending} | Sent {c.Sent} | Failed {c.Failed}
+        """);
+}
+
+async Task ShowDeliveries()
+{
+    var c = await PickCampaign();
+    if (c is null) return;
+    var filter = Ask("Lọc trạng thái (Enter=tất cả, 1=Pending, 2=Sent, 3=Failed)") switch
+    {
+        "1" => "&status=Pending",
+        "2" => "&status=Sent",
+        "3" => "&status=Failed",
+        _ => ""
+    };
+
+    for (var page = 1; ; page++)
+    {
+        var res = await ReadOrPrintError<PagedResult<DeliveryDto>>(
+            await http.GetAsync($"/campaigns/{c.Id}/deliveries?page={page}&pageSize=20{filter}"));
+        if (res is null) return;
+
+        Console.WriteLine($"{"Người nhận",-28} {"Trạng thái",-8} {"Lần",3} {"Worker",-14} Lỗi");
+        foreach (var d in res.Items)
+            Console.WriteLine($"{Cut(d.Recipient, 28),-28} {d.Status,-8} {d.Attempts,3} {Cut(d.ProcessedBy ?? "-", 14),-14} {d.LastError}");
+
+        var pages = Math.Max(1, (res.TotalCount + res.PageSize - 1) / res.PageSize);
+        Console.WriteLine($"-- Trang {res.Page}/{pages}, {res.TotalCount} kết quả --");
+        if (page >= pages || Ask("Enter = trang sau, q = dừng").Equals("q", StringComparison.OrdinalIgnoreCase)) return;
+    }
 }
 
 static string Ask(string label)
