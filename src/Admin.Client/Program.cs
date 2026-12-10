@@ -1,5 +1,6 @@
 ﻿using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.SignalR.Client;
 using Notification.Contracts;
 
 Console.OutputEncoding = System.Text.Encoding.UTF8;
@@ -9,6 +10,23 @@ Console.InputEncoding = System.Text.Encoding.UTF8;
 var apiUrl = args.FirstOrDefault() ?? Environment.GetEnvironmentVariable("ApiBaseUrl") ?? "http://localhost:5080";
 var http = new HttpClient { BaseAddress = new Uri(apiUrl) };
 Console.WriteLine($"Admin Client -> {apiUrl}");
+
+// Kết nối SignalR để nhận sự kiện realtime từ Campaign API.
+var hub = new HubConnectionBuilder()
+    .WithUrl(new Uri(http.BaseAddress, HubEvents.HubPath))
+    .WithAutomaticReconnect()
+    .Build();
+hub.On<CampaignDto>(HubEvents.CampaignCreated, c =>
+    Console.WriteLine($"\n[realtime] Chiến dịch mới: '{c.Name}' ({c.Total} người nhận)"));
+try
+{
+    await hub.StartAsync();
+    Console.WriteLine("Đã kết nối SignalR.");
+}
+catch (Exception ex)
+{
+    Console.WriteLine($"Chưa kết nối được SignalR ({ex.Message}), vẫn dùng được REST.");
+}
 
 while (true)
 {
