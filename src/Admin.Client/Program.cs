@@ -74,6 +74,22 @@ async Task CreateCampaign()
     var kind = channel == NotificationChannel.Email ? "email" : "số điện thoại";
     var recipients = Split(Ask($"Nhập thêm {kind} người nhận (cách nhau bởi dấu phẩy, Enter để bỏ qua)"));
 
+    // Danh sách lớn: đọc từ file, mỗi dòng một người nhận (lấy cột đầu nếu là CSV).
+    var file = Ask("File danh sách người nhận (Enter để bỏ qua)").Trim('"');
+    if (file != "")
+    {
+        if (File.Exists(file))
+        {
+            var fromFile = File.ReadLines(file)
+                .Select(line => line.Split(',', ';')[0].Trim())
+                .Where(x => x != "" && !x.StartsWith('#'))
+                .ToList();
+            recipients.AddRange(fromFile);
+            Console.WriteLine($"Đọc {fromFile.Count} người nhận từ file.");
+        }
+        else Console.WriteLine("Không tìm thấy file, bỏ qua.");
+    }
+
     var res = await http.PostAsJsonAsync("/campaigns",
         new CreateCampaignRequest(name, title, content, channel, recipients, groups));
     var created = await ReadOrPrintError<CampaignDto>(res);
