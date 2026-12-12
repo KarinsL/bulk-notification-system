@@ -3,6 +3,7 @@
     <Project Path="src/Admin.Client/Admin.Client.csproj" />
     <Project Path="src/Campaign.Api/Campaign.Api.csproj" />
     <Project Path="src/Notification.Contracts/Notification.Contracts.csproj" />
+    <Project Path="src/Notification.Gateway/Notification.Gateway.csproj" />
     <Project Path="src/Notification.Infrastructure/Notification.Infrastructure.csproj" />
   </Folder>
 </Solution>

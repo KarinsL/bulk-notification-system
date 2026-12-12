@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+// Hợp đồng gRPC giữa các dịch vụ nội bộ (Campaign.Api, Notification.Worker)
+// và cổng gửi thông báo Notification.Gateway.
+package notification.gateway.v1;
+
+option csharp_namespace = "Notification.Gateway.Grpc";
+
+service NotificationGateway {
+  // Gửi một thông báo tới một người nhận.
+  rpc Send (SendRequest) returns (SendReply);
+}
+
+enum Channel {
+  CHANNEL_EMAIL = 0;
+  CHANNEL_SMS = 1;
+}
+
+message SendRequest {
+  Channel channel = 1;
+  string recipient = 2;
+  string title = 3;
+  string content = 4;
+  // Id delivery (rỗng khi gửi thử), dùng để đối chiếu log giữa các dịch vụ.
+  string reference = 5;
+}
+
+message SendReply {
+  // Mã tin nhắn do nhà cung cấp cấp lại.
+  string provider_message_id = 1;
+  int64 accepted_at_unix_ms = 2;
+}
