@@ -12,6 +12,10 @@ public record PagedResult<T>(List<T> Items, int Page, int PageSize, int TotalCou
 
 public record ContactDto(int Id, string Name, string Email, string Phone, string Group);
 
+public record TestSendRequest(string Recipient);
+
+public record TestSendResult(string Recipient, string ProviderMessageId);
+
 public record CampaignDto(
     Guid Id,
     string Name,

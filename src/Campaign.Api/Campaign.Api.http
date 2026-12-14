@@ -34,6 +34,12 @@ GET {{api}}/campaigns
 @id = 00000000-0000-0000-0000-000000000000
 GET {{api}}/campaigns/{{id}}
 
+### Gửi thử nội dung chiến dịch tới một địa chỉ (qua Notification.Gateway - gRPC)
+POST {{api}}/campaigns/{{id}}/test-send
+Content-Type: application/json
+
+{ "recipient": "admin@ictu.edu.vn" }
+
 ### Kết quả gửi của từng người nhận (phân trang)
 GET {{api}}/campaigns/{{id}}/deliveries?page=1&pageSize=20
 

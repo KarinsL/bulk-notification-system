@@ -1,6 +1,7 @@
 using Campaign.Api;
 using Microsoft.EntityFrameworkCore;
 using Notification.Contracts;
+using Notification.Gateway.Grpc;
 using Notification.Infrastructure.Data;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -8,6 +9,9 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddDbContext<NotificationDbContext>(o =>
     o.UseNpgsql(builder.Configuration.GetConnectionString("NotificationDb")));
 builder.Services.AddSignalR();
+// gRPC client tới Notification.Gateway, địa chỉ lấy từ cấu hình Gateway:Url.
+builder.Services.AddGrpcClient<NotificationGateway.NotificationGatewayClient>(o =>
+    o.Address = new Uri(builder.Configuration["Gateway:Url"] ?? "http://localhost:5090"));
 
 var app = builder.Build();
 

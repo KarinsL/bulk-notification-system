@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Notification.Contracts;
+using Notification.Gateway.Grpc;
 using Notification.Infrastructure.Data;
 using CampaignEntity = Notification.Infrastructure.Data.Campaign;
 
@@ -16,6 +17,7 @@ public static class CampaignEndpoints
         group.MapPost("/", CreateCampaign);
         group.MapGet("/", async (NotificationDbContext db) => await QueryCampaigns(db));
         group.MapGet("/{id:guid}", GetCampaign);
+        group.MapPost("/{id:guid}/test-send", TestSend);
         group.MapGet("/{id:guid}/deliveries", GetDeliveries);
     }
 
@@ -91,6 +93,27 @@ public static class CampaignEndpoints
         var dto = (await QueryCampaigns(db, campaign.Id))[0];
         await hub.Clients.All.SendAsync(HubEvents.CampaignCreated, dto);
         return Results.Created($"/campaigns/{campaign.Id}", dto);
+    }
+
+    /// <summary>
+    /// Gửi thử nội dung chiến dịch tới một địa chỉ qua Notification.Gateway (gRPC) để kiểm tra
+    /// trước khi gửi hàng loạt. Không tạo delivery, không ảnh hưởng số liệu chiến dịch.
+    /// </summary>
+    static async Task<IResult> TestSend(Guid id, TestSendRequest req, NotificationDbContext db,
+        NotificationGateway.NotificationGatewayClient gateway)
+    {
+        var c = await db.Campaigns.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+        if (c is null) return Results.NotFound();
+
+        var recipient = req.Recipient.Trim();
+        var reply = await gateway.SendAsync(new SendRequest
+        {
+            Channel = c.Channel == NotificationChannel.Sms ? Channel.Sms : Channel.Email,
+            Recipient = recipient,
+            Title = c.Title,
+            Content = c.Content
+        });
+        return Results.Ok(new TestSendResult(recipient, reply.ProviderMessageId));
     }
 
     static async Task<List<CampaignDto>> QueryCampaigns(NotificationDbContext db, Guid? id = null)
