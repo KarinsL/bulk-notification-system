@@ -24,7 +24,12 @@ public class GatewayService(IOptions<GatewayOptions> options, ILogger<GatewaySer
 {
     public override async Task<SendReply> Send(SendRequest request, ServerCallContext context)
     {
-        using var _ = log.BeginScope("Ref:{Reference}", request.Reference);
+        // Metadata x-correlation-id (Id chiến dịch) là thông tin phụ trợ để đối chiếu log, không thuộc nghiệp vụ.
+        using var _ = log.BeginScope("Corr:{CorrelationId} Ref:{Reference}",
+            context.RequestHeaders.GetValue("x-correlation-id"), request.Reference);
+        if (request.Channel == Channel.Unspecified)
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "Thiếu kênh gửi (channel)"));
+
         var o = options.Value;
         // Bên gọi hủy hoặc hết deadline thì context.CancellationToken bị hủy, dừng giả lập luôn.
         await Task.Delay(Random.Shared.Next(o.MinSendDelayMs, o.MaxSendDelayMs), context.CancellationToken);

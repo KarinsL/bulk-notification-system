@@ -1,3 +1,4 @@
+using Grpc.Core;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Notification.Contracts;
@@ -100,20 +101,49 @@ public static class CampaignEndpoints
     /// trước khi gửi hàng loạt. Không tạo delivery, không ảnh hưởng số liệu chiến dịch.
     /// </summary>
     static async Task<IResult> TestSend(Guid id, TestSendRequest req, NotificationDbContext db,
-        NotificationGateway.NotificationGatewayClient gateway)
+        NotificationGateway.NotificationGatewayClient gateway, IConfiguration config, ILogger<Program> log,
+        CancellationToken ct)
     {
-        var c = await db.Campaigns.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+        var recipient = req.Recipient?.Trim() ?? "";
+        if (recipient == "")
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["recipient"] = ["Người nhận không được để trống."] });
+
+        var c = await db.Campaigns.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         if (c is null) return Results.NotFound();
 
-        var recipient = req.Recipient.Trim();
-        var reply = await gateway.SendAsync(new SendRequest
+        // Deadline: gateway treo thì không giữ request của admin mãi, trả 504 sau TimeoutSeconds.
+        // ct: admin đóng kết nối HTTP thì hủy luôn lời gọi gRPC, gateway thấy qua context.CancellationToken.
+        var timeout = TimeSpan.FromSeconds(config.GetValue("Gateway:TimeoutSeconds", 5));
+        try
         {
-            Channel = c.Channel == NotificationChannel.Sms ? Channel.Sms : Channel.Email,
-            Recipient = recipient,
-            Title = c.Title,
-            Content = c.Content
-        });
-        return Results.Ok(new TestSendResult(recipient, reply.ProviderMessageId));
+            var reply = await gateway.SendAsync(new SendRequest
+            {
+                Channel = c.Channel == NotificationChannel.Sms ? Channel.Sms : Channel.Email,
+                Recipient = recipient,
+                Title = c.Title,
+                Content = c.Content
+            }, headers: new Metadata { { "x-correlation-id", id.ToString() } },
+               deadline: DateTime.UtcNow.Add(timeout), cancellationToken: ct);
+            log.LogInformation("Test send for campaign {CampaignId} to {Recipient}: {ProviderMessageId}",
+                id, recipient, reply.ProviderMessageId);
+            return Results.Ok(new TestSendResult(recipient, reply.ProviderMessageId));
+        }
+        catch (RpcException ex)
+        {
+            // Đổi status code gRPC sang HTTP để client nhận ProblemDetails dễ hiểu.
+            log.LogWarning("Test send for campaign {CampaignId} failed: {Code} {Detail}", id, ex.StatusCode, ex.Status.Detail);
+            return ex.StatusCode switch
+            {
+                StatusCode.InvalidArgument => Results.ValidationProblem(
+                    new Dictionary<string, string[]> { ["recipient"] = [ex.Status.Detail] }),
+                StatusCode.DeadlineExceeded => Results.Problem(
+                    $"Gateway không phản hồi trong {timeout.TotalSeconds:0} giây.", statusCode: StatusCodes.Status504GatewayTimeout),
+                // Bên gọi tự hủy (đóng kết nối): không phải lỗi gateway, 499 theo quy ước nginx.
+                StatusCode.Cancelled => Results.StatusCode(499),
+                _ => Results.Problem(
+                    $"Không gửi được qua gateway ({ex.StatusCode}): {ex.Status.Detail}", statusCode: StatusCodes.Status503ServiceUnavailable)
+            };
+        }
     }
 
     static async Task<List<CampaignDto>> QueryCampaigns(NotificationDbContext db, Guid? id = null)

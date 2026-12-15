@@ -11,9 +11,12 @@ service NotificationGateway {
   rpc Send (SendRequest) returns (SendReply);
 }
 
+// proto3: trường chưa gán nhận giá trị 0, nên 0 dành cho UNSPECIFIED
+// để bên gọi quên gán channel không bị hiểu nhầm thành Email.
 enum Channel {
-  CHANNEL_EMAIL = 0;
-  CHANNEL_SMS = 1;
+  CHANNEL_UNSPECIFIED = 0;
+  CHANNEL_EMAIL = 1;
+  CHANNEL_SMS = 2;
 }
 
 message SendRequest {
@@ -22,6 +25,7 @@ message SendRequest {
   string title = 3;
   string content = 4;
   // Id delivery (rỗng khi gửi thử), dùng để đối chiếu log giữa các dịch vụ.
+  // Id chiến dịch không nằm ở đây mà đi theo metadata x-correlation-id.
   string reference = 5;
 }
 
