@@ -37,6 +37,7 @@ while (true)
         2. Danh sách chiến dịch
         3. Chi tiết chiến dịch
         4. Tra cứu kết quả gửi
+        5. Gửi thử tới một địa chỉ
         0. Thoát
         """);
     var choice = Ask("Chọn");
@@ -48,6 +49,7 @@ while (true)
             case "2": await ListCampaigns(); break;
             case "3": await ShowCampaign(); break;
             case "4": await ShowDeliveries(); break;
+            case "5": await TestSend(); break;
             case "0": return;
             default: Console.WriteLine("Lựa chọn không hợp lệ."); break;
         }
@@ -164,6 +166,18 @@ async Task ShowDeliveries()
         Console.WriteLine($"-- Trang {res.Page}/{pages}, {res.TotalCount} kết quả --");
         if (page >= pages || Ask("Enter = trang sau, q = dừng").Equals("q", StringComparison.OrdinalIgnoreCase)) return;
     }
+}
+
+// Gửi thử nội dung chiến dịch tới một địa chỉ (API chuyển tiếp sang Notification.Gateway qua gRPC).
+async Task TestSend()
+{
+    var c = await PickCampaign();
+    if (c is null) return;
+    var to = Ask(c.Channel == NotificationChannel.Email ? "Email nhận thử" : "Số điện thoại nhận thử");
+    var res = await ReadOrPrintError<TestSendResult>(
+        await http.PostAsJsonAsync($"/campaigns/{c.Id}/test-send", new TestSendRequest(to)));
+    if (res is not null)
+        Console.WriteLine($"Đã gửi thử tới {res.Recipient} (mã nhà cung cấp: {res.ProviderMessageId}).");
 }
 
 static string Ask(string label)
