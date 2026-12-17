@@ -6,8 +6,7 @@ using Notification.Infrastructure.Data;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddDbContext<NotificationDbContext>(o =>
-    o.UseNpgsql(builder.Configuration.GetConnectionString("NotificationDb")));
+builder.Services.AddNotificationDb(builder.Configuration.GetConnectionString("NotificationDb"));
 builder.Services.AddSignalR();
 // gRPC client tới Notification.Gateway, địa chỉ lấy từ cấu hình Gateway:Url.
 builder.Services.AddGrpcClient<NotificationGateway.NotificationGatewayClient>(o =>
