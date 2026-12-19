@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Notification.Contracts;
 using Notification.Gateway.Grpc;
 using Notification.Infrastructure.Data;
+using Notification.Infrastructure.Messaging;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -11,6 +12,8 @@ builder.Services.AddSignalR();
 // gRPC client tới Notification.Gateway, địa chỉ lấy từ cấu hình Gateway:Url.
 builder.Services.AddGrpcClient<NotificationGateway.NotificationGatewayClient>(o =>
     o.Address = new Uri(builder.Configuration["Gateway:Url"] ?? "http://localhost:5090"));
+builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection("RabbitMQ"));
+builder.Services.AddSingleton<RabbitMqConnection>();
 
 var app = builder.Build();
 
