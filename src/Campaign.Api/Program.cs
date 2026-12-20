@@ -14,6 +14,7 @@ builder.Services.AddGrpcClient<NotificationGateway.NotificationGatewayClient>(o 
     o.Address = new Uri(builder.Configuration["Gateway:Url"] ?? "http://localhost:5090"));
 builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection("RabbitMQ"));
 builder.Services.AddSingleton<RabbitMqConnection>();
+builder.Services.AddSingleton<JobPublisher>();
 
 var app = builder.Build();
 

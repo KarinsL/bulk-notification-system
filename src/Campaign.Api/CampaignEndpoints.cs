@@ -20,6 +20,44 @@ public static class CampaignEndpoints
         group.MapGet("/{id:guid}", GetCampaign);
         group.MapPost("/{id:guid}/test-send", TestSend);
         group.MapGet("/{id:guid}/deliveries", GetDeliveries);
+        group.MapPost("/{id:guid}/start", StartCampaign);
+    }
+
+    static async Task<IResult> StartCampaign(Guid id, NotificationDbContext db, JobPublisher publisher,
+        IHubContext<CampaignHub> hub, ILogger<Program> log, CancellationToken ct)
+    {
+        // Đánh dấu bắt đầu bằng một câu UPDATE có điều kiện: hai request start đồng thời
+        // chỉ một request thắng, tránh publish job hai lần.
+        var claimed = await db.Campaigns
+            .Where(c => c.Id == id && c.StartedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.StartedAt, DateTimeOffset.UtcNow), ct);
+        if (claimed == 0)
+            return await db.Campaigns.AnyAsync(c => c.Id == id, ct)
+                ? Results.Problem(statusCode: StatusCodes.Status409Conflict, detail: "Chiến dịch đã được bắt đầu trước đó.")
+                : Results.NotFound();
+
+        var jobs = await db.Deliveries
+            .Where(d => d.CampaignId == id && d.Status == DeliveryStatus.Pending)
+            .Select(d => new NotificationJob(d.Id, d.CampaignId, 1))
+            .ToListAsync(ct);
+        try
+        {
+            await publisher.PublishAsync(jobs, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Broker không sẵn sàng: trả chiến dịch về Draft để có thể bấm start lại.
+            log.LogError(ex, "Cannot publish jobs of campaign {CampaignId}", id);
+            await db.Campaigns.Where(c => c.Id == id)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.StartedAt, (DateTimeOffset?)null), CancellationToken.None);
+            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                detail: "Không gửi được job vào RabbitMQ, vui lòng thử lại sau.");
+        }
+
+        log.LogInformation("Started campaign {CampaignId}: {Count} jobs queued", id, jobs.Count);
+        var dto = (await QueryCampaigns(db, id))[0];
+        await hub.Clients.All.SendAsync(HubEvents.CampaignStarted, dto, ct);
+        return Results.Accepted($"/campaigns/{id}", dto);
     }
 
     static async Task<IResult> GetCampaign(Guid id, NotificationDbContext db)

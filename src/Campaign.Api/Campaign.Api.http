@@ -39,6 +39,8 @@ POST {{api}}/campaigns/{{id}}/test-send
 Content-Type: application/json
 
 { "recipient": "admin@ictu.edu.vn" }
+### Bắt đầu gửi: sinh job vào RabbitMQ, trả 202 ngay
+POST {{api}}/campaigns/{{id}}/start
 
 ### Kết quả gửi của từng người nhận (phân trang)
 GET {{api}}/campaigns/{{id}}/deliveries?page=1&pageSize=20
