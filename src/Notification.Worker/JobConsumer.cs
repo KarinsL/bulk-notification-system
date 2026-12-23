@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Notification.Contracts;
 using Notification.Infrastructure.Data;
 using Notification.Infrastructure.Messaging;
@@ -16,6 +17,7 @@ public class JobConsumer(
     RabbitMqConnection rabbit,
     IServiceScopeFactory scopes,
     NotificationSender sender,
+    IOptions<WorkerOptions> options,
     ILogger<JobConsumer> log) : BackgroundService
 {
     readonly string _workerId = Environment.MachineName;
@@ -25,6 +27,10 @@ public class JobConsumer(
         var connection = await rabbit.GetAsync(stoppingToken);
         var ch = await connection.CreateChannelAsync(cancellationToken: stoppingToken);
         await RabbitMqTopology.DeclareAsync(ch, stoppingToken);
+
+        // Giới hạn số job chưa ack mỗi worker giữ để job được chia đều cho nhiều worker
+        // thay vì một worker nhận hết (fair dispatch).
+        await ch.BasicQosAsync(prefetchSize: 0, prefetchCount: options.Value.PrefetchCount, global: false, stoppingToken);
 
         var consumer = new AsyncEventingBasicConsumer(ch);
         consumer.ReceivedAsync += (_, ea) => HandleAsync(ch, ea, stoppingToken);
