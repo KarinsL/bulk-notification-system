@@ -60,14 +60,40 @@ public class JobConsumer(
             return;
         }
 
+        try
+        {
+            await ProcessAsync(ch, ea, job, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Worker đang dừng: không ack, broker sẽ giao lại job cho worker khác.
+        }
+        catch (Exception ex)
+        {
+            // Lỗi hạ tầng (VD: mất kết nối DB): chờ một chút rồi trả job về queue để xử lý lại.
+            log.LogError(ex, "Error processing delivery {DeliveryId}, requeue", job.DeliveryId);
+            await Task.Delay(TimeSpan.FromSeconds(5), CancellationToken.None);
+            await ch.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: true, CancellationToken.None);
+        }
+    }
+
+    async Task ProcessAsync(IChannel ch, BasicDeliverEventArgs ea, NotificationJob job, CancellationToken ct)
+    {
+        // Redelivered: broker giao lại job chưa ack (worker trước chết, mất kết nối...).
+        if (ea.Redelivered)
+            log.LogInformation("Delivery {DeliveryId} redelivered by broker", job.DeliveryId);
+
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<NotificationDbContext>();
 
         var delivery = await db.Deliveries.Include(d => d.Campaign)
             .FirstOrDefaultAsync(d => d.Id == job.DeliveryId, ct);
-        if (delivery is null)
+
+        // Idempotent consumer: RabbitMQ giao "ít nhất một lần" nên một job có thể đến lại
+        // (worker chết trước khi ack, start bị gọi lại...). Chỉ xử lý delivery còn Pending.
+        if (delivery is null || delivery.Status != DeliveryStatus.Pending)
         {
-            log.LogWarning("Delivery {DeliveryId} not found, drop job", job.DeliveryId);
+            log.LogInformation("Skip delivery {DeliveryId}: {Status}", job.DeliveryId, delivery?.Status.ToString() ?? "not found");
             await ch.BasicAckAsync(ea.DeliveryTag, multiple: false, ct);
             return;
         }
