@@ -21,6 +21,50 @@ public static class CampaignEndpoints
         group.MapPost("/{id:guid}/test-send", TestSend);
         group.MapGet("/{id:guid}/deliveries", GetDeliveries);
         group.MapPost("/{id:guid}/start", StartCampaign);
+        group.MapPost("/{id:guid}/retry-failed", RetryFailed);
+    }
+
+    /// <summary>
+    /// Chạy lại các job Failed: đưa delivery về Pending (reset số lần thử) rồi publish lại job.
+    /// Đổi trạng thái trước khi publish để worker không bỏ qua job (worker chỉ xử lý Pending).
+    /// </summary>
+    static async Task<IResult> RetryFailed(Guid id, NotificationDbContext db, JobPublisher publisher,
+        ILogger<Program> log, CancellationToken ct)
+    {
+        var campaign = await db.Campaigns.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct);
+        if (campaign is null) return Results.NotFound();
+        if (campaign.StartedAt is null)
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict, detail: "Chiến dịch chưa bắt đầu gửi.");
+
+        var failed = await db.Deliveries
+            .Where(d => d.CampaignId == id && d.Status == DeliveryStatus.Failed)
+            .ToListAsync(ct);
+        if (failed.Count == 0) return Results.Ok(new RetryResult(0));
+
+        foreach (var d in failed)
+        {
+            d.Status = DeliveryStatus.Pending;
+            d.Attempts = 0;
+            d.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+        await db.SaveChangesAsync(ct);
+
+        var ids = failed.Select(d => d.Id).ToList();
+        try
+        {
+            await publisher.PublishAsync(ids.Select(x => new NotificationJob(x, id, 1)).ToList(), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogError(ex, "Cannot requeue failed jobs of campaign {CampaignId}", id);
+            await db.Deliveries.Where(d => ids.Contains(d.Id))
+                .ExecuteUpdateAsync(s => s.SetProperty(d => d.Status, DeliveryStatus.Failed), CancellationToken.None);
+            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                detail: "Không gửi được job vào RabbitMQ, vui lòng thử lại sau.");
+        }
+
+        log.LogInformation("Requeued {Count} failed jobs of campaign {CampaignId}", ids.Count, id);
+        return Results.Accepted($"/campaigns/{id}", new RetryResult(ids.Count));
     }
 
     static async Task<IResult> StartCampaign(Guid id, NotificationDbContext db, JobPublisher publisher,

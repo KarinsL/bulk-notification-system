@@ -18,6 +18,8 @@ var hub = new HubConnectionBuilder()
     .Build();
 hub.On<CampaignDto>(HubEvents.CampaignCreated, c =>
     Console.WriteLine($"\n[realtime] Chiến dịch mới: '{c.Name}' ({c.Total} người nhận)"));
+hub.On<CampaignDto>(HubEvents.CampaignStarted, c =>
+    Console.WriteLine($"\n[realtime] Chiến dịch '{c.Name}' bắt đầu gửi {c.Total} thông báo"));
 try
 {
     await hub.StartAsync();
@@ -38,6 +40,8 @@ while (true)
         3. Chi tiết chiến dịch
         4. Tra cứu kết quả gửi
         5. Gửi thử tới một địa chỉ
+        6. Bắt đầu gửi chiến dịch
+        7. Chạy lại các job thất bại
         0. Thoát
         """);
     var choice = Ask("Chọn");
@@ -50,6 +54,8 @@ while (true)
             case "3": await ShowCampaign(); break;
             case "4": await ShowDeliveries(); break;
             case "5": await TestSend(); break;
+            case "6": await StartCampaign(); break;
+            case "7": await RetryFailed(); break;
             case "0": return;
             default: Console.WriteLine("Lựa chọn không hợp lệ."); break;
         }
@@ -178,6 +184,24 @@ async Task TestSend()
         await http.PostAsJsonAsync($"/campaigns/{c.Id}/test-send", new TestSendRequest(to)));
     if (res is not null)
         Console.WriteLine($"Đã gửi thử tới {res.Recipient} (mã nhà cung cấp: {res.ProviderMessageId}).");
+}
+
+async Task StartCampaign()
+{
+    var c = await PickCampaign();
+    if (c is null) return;
+    var started = await ReadOrPrintError<CampaignDto>(await http.PostAsync($"/campaigns/{c.Id}/start", null));
+    if (started is not null)
+        Console.WriteLine($"Đã đưa {started.Pending} job vào hàng đợi. Worker đang xử lý bất đồng bộ.");
+}
+
+async Task RetryFailed()
+{
+    var c = await PickCampaign();
+    if (c is null) return;
+    var res = await ReadOrPrintError<RetryResult>(await http.PostAsync($"/campaigns/{c.Id}/retry-failed", null));
+    if (res is not null)
+        Console.WriteLine(res.Requeued == 0 ? "Không có job thất bại." : $"Đã đưa lại {res.Requeued} job thất bại vào hàng đợi.");
 }
 
 static string Ask(string label)

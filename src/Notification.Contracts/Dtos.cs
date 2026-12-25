@@ -8,6 +8,8 @@ public record CreateCampaignRequest(
     List<string>? Recipients,
     List<string>? Groups);
 
+public record RetryResult(int Requeued);
+
 public record PagedResult<T>(List<T> Items, int Page, int PageSize, int TotalCount);
 
 public record ContactDto(int Id, string Name, string Email, string Phone, string Group);

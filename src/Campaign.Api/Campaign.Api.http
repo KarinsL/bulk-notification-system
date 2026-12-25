@@ -39,6 +39,7 @@ POST {{api}}/campaigns/{{id}}/test-send
 Content-Type: application/json
 
 { "recipient": "admin@ictu.edu.vn" }
+
 ### Bắt đầu gửi: sinh job vào RabbitMQ, trả 202 ngay
 POST {{api}}/campaigns/{{id}}/start
 
@@ -47,3 +48,6 @@ GET {{api}}/campaigns/{{id}}/deliveries?page=1&pageSize=20
 
 ### Chỉ xem các job thất bại
 GET {{api}}/campaigns/{{id}}/deliveries?status=Failed
+
+### Chạy lại các job thất bại
+POST {{api}}/campaigns/{{id}}/retry-failed
