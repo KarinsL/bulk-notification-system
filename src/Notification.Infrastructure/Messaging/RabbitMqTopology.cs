@@ -22,5 +22,8 @@ public static class RabbitMqTopology
                 ["x-dead-letter-routing-key"] = QueueNames.JobsDead
             },
             cancellationToken: ct);
+
+        await ch.ExchangeDeclareAsync(QueueNames.EventsExchange, ExchangeType.Fanout, durable: true,
+            cancellationToken: ct);
     }
 }

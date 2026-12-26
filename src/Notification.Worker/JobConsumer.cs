@@ -120,5 +120,20 @@ public class JobConsumer(
         await ch.BasicAckAsync(ea.DeliveryTag, multiple: false, ct);
         log.LogInformation("Delivery {DeliveryId} -> {Recipient}: {Status} {Error}",
             delivery.Id, delivery.Recipient, delivery.Status, delivery.LastError);
+
+        await PublishEventAsync(ch, delivery, ct);
+    }
+
+    /// <summary>
+    /// Phát sự kiện lên fanout exchange; worker không cần biết ai lắng nghe (API, thống kê...).
+    /// Sự kiện chỉ phục vụ hiển thị realtime, mất một sự kiện không ảnh hưởng dữ liệu trong DB.
+    /// </summary>
+    async Task PublishEventAsync(IChannel ch, Delivery d, CancellationToken ct)
+    {
+        var evt = new DeliveryStatusChanged(d.CampaignId, d.Id, d.Recipient, d.Status, d.Attempts,
+            d.LastError, _workerId, DateTimeOffset.UtcNow);
+        var props = new BasicProperties { ContentType = "application/json", CorrelationId = d.CampaignId.ToString() };
+        await ch.BasicPublishAsync(QueueNames.EventsExchange, routingKey: "", mandatory: false, props,
+            JsonSerializer.SerializeToUtf8Bytes(evt), ct);
     }
 }
