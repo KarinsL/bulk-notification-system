@@ -15,6 +15,7 @@ builder.Services.AddGrpcClient<NotificationGateway.NotificationGatewayClient>(o 
 builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection("RabbitMQ"));
 builder.Services.AddSingleton<RabbitMqConnection>();
 builder.Services.AddSingleton<JobPublisher>();
+builder.Services.AddHostedService<DeliveryEventsSubscriber>();
 
 var app = builder.Build();
 
