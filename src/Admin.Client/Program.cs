@@ -20,6 +20,19 @@ hub.On<CampaignDto>(HubEvents.CampaignCreated, c =>
     Console.WriteLine($"\n[realtime] Chiến dịch mới: '{c.Name}' ({c.Total} người nhận)"));
 hub.On<CampaignDto>(HubEvents.CampaignStarted, c =>
     Console.WriteLine($"\n[realtime] Chiến dịch '{c.Name}' bắt đầu gửi {c.Total} thông báo"));
+
+// Chỉ in tiến độ của chiến dịch đang theo dõi (server cũng chỉ gửi cho nhóm đã JoinCampaign).
+Guid? watching = null;
+hub.On<DeliveryStatusChanged>(HubEvents.DeliveryUpdated, e =>
+{
+    if (e.CampaignId != watching) return;
+    Console.WriteLine($"  {e.OccurredAt.ToLocalTime():HH:mm:ss} [{Cut(e.WorkerId, 12),-12}] {e.Status,-7} lần {e.Attempts} {e.Recipient} {e.Error}");
+});
+// Sau khi tự kết nối lại, server đã quên nhóm cũ nên phải join lại.
+hub.Reconnected += async _ =>
+{
+    if (watching is Guid id) await hub.InvokeAsync("JoinCampaign", id);
+};
 try
 {
     await hub.StartAsync();
@@ -42,6 +55,7 @@ while (true)
         5. Gửi thử tới một địa chỉ
         6. Bắt đầu gửi chiến dịch
         7. Chạy lại các job thất bại
+        8. Theo dõi tiến độ realtime
         0. Thoát
         """);
     var choice = Ask("Chọn");
@@ -56,6 +70,7 @@ while (true)
             case "5": await TestSend(); break;
             case "6": await StartCampaign(); break;
             case "7": await RetryFailed(); break;
+            case "8": await Watch(); break;
             case "0": return;
             default: Console.WriteLine("Lựa chọn không hợp lệ."); break;
         }
@@ -202,6 +217,28 @@ async Task RetryFailed()
     var res = await ReadOrPrintError<RetryResult>(await http.PostAsync($"/campaigns/{c.Id}/retry-failed", null));
     if (res is not null)
         Console.WriteLine(res.Requeued == 0 ? "Không có job thất bại." : $"Đã đưa lại {res.Requeued} job thất bại vào hàng đợi.");
+}
+
+async Task Watch()
+{
+    if (hub.State != HubConnectionState.Connected)
+    {
+        Console.WriteLine("Chưa kết nối SignalR, không theo dõi realtime được.");
+        return;
+    }
+    var c = await PickCampaign();
+    if (c is null) return;
+
+    watching = c.Id;
+    await hub.InvokeAsync("JoinCampaign", c.Id);
+    Console.WriteLine($"Đang theo dõi '{c.Name}'. Nhấn Enter để dừng.");
+    Console.ReadLine();
+    watching = null;
+    await hub.InvokeAsync("LeaveCampaign", c.Id);
+
+    var now = await http.GetFromJsonAsync<CampaignDto>($"/campaigns/{c.Id}");
+    if (now is not null)
+        Console.WriteLine($"Tiến độ: {now.Status} | Tổng {now.Total} | Pending {now.Pending} | Sent {now.Sent} | Failed {now.Failed}");
 }
 
 static string Ask(string label)
