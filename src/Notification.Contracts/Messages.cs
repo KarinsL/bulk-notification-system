@@ -26,3 +26,12 @@ public record DeliveryStatusChanged(
     string? Error,
     string WorkerId,
     DateTimeOffset OccurredAt);
+
+/// <summary>
+/// Loại sự kiện (kèm phiên bản) đặt vào thuộc tính AMQP "type" của message. Khi đổi cấu trúc
+/// sự kiện thì tăng phiên bản; subscriber bỏ qua loại không biết thay vì đọc sai dữ liệu.
+/// </summary>
+public static class EventTypes
+{
+    public const string DeliveryStatusChanged = "delivery.status-changed.v1";
+}

@@ -36,6 +36,11 @@ public class DeliveryEventsSubscriber(
 
     async Task OnEventAsync(object sender, BasicDeliverEventArgs ea)
     {
+        if (ea.BasicProperties.Type != EventTypes.DeliveryStatusChanged)
+        {
+            log.LogWarning("Skip event {EventId} of unknown type {Type}", ea.BasicProperties.MessageId, ea.BasicProperties.Type);
+            return;
+        }
         try
         {
             var evt = JsonSerializer.Deserialize<DeliveryStatusChanged>(ea.Body.Span);

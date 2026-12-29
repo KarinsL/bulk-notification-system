@@ -132,7 +132,15 @@ public class JobConsumer(
     {
         var evt = new DeliveryStatusChanged(d.CampaignId, d.Id, d.Recipient, d.Status, d.Attempts,
             d.LastError, _workerId, DateTimeOffset.UtcNow);
-        var props = new BasicProperties { ContentType = "application/json", CorrelationId = d.CampaignId.ToString() };
+        // MessageId là EventId duy nhất của sự kiện, Type cho biết loại + phiên bản hợp đồng.
+        var props = new BasicProperties
+        {
+            ContentType = "application/json",
+            MessageId = Guid.CreateVersion7().ToString(),
+            Type = EventTypes.DeliveryStatusChanged,
+            Timestamp = new AmqpTimestamp(evt.OccurredAt.ToUnixTimeSeconds()),
+            CorrelationId = d.CampaignId.ToString()
+        };
         await ch.BasicPublishAsync(QueueNames.EventsExchange, routingKey: "", mandatory: false, props,
             JsonSerializer.SerializeToUtf8Bytes(evt), ct);
     }
