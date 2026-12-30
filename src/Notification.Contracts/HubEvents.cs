@@ -8,6 +8,7 @@ public static class HubEvents
     public const string CampaignCreated = "CampaignCreated";
     public const string CampaignStarted = "CampaignStarted";
     public const string DeliveryUpdated = "DeliveryUpdated";
+    public const string CampaignCompleted = "CampaignCompleted";
 
     public static string Group(Guid campaignId) => $"campaign-{campaignId}";
 }

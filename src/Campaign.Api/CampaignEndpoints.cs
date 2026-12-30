@@ -228,7 +228,7 @@ public static class CampaignEndpoints
         }
     }
 
-    static async Task<List<CampaignDto>> QueryCampaigns(NotificationDbContext db, Guid? id = null)
+    internal static async Task<List<CampaignDto>> QueryCampaigns(NotificationDbContext db, Guid? id = null)
     {
         var q = db.Campaigns.AsNoTracking();
         if (id is not null) q = q.Where(c => c.Id == id);
