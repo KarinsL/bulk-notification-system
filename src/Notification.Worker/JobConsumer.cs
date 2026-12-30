@@ -22,6 +22,11 @@ public class JobConsumer(
 {
     readonly string _workerId = Environment.MachineName;
 
+    // Giữ khi đang xử lý một job; lúc dừng, worker chờ khóa này để job dang dở chạy xong.
+    // Giới hạn: mỗi tiến trình xử lý tuần tự từng job, muốn nhanh hơn thì tăng số worker.
+    readonly SemaphoreSlim _processing = new(1, 1);
+    int _processed;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var connection = await rabbit.GetAsync(stoppingToken);
@@ -34,13 +39,62 @@ public class JobConsumer(
 
         var consumer = new AsyncEventingBasicConsumer(ch);
         consumer.ReceivedAsync += (_, ea) => HandleAsync(ch, ea, stoppingToken);
-        await ch.BasicConsumeAsync(QueueNames.Jobs, autoAck: false, consumer, stoppingToken);
+        var consumerTag = await ch.BasicConsumeAsync(QueueNames.Jobs, autoAck: false, consumer, stoppingToken);
         log.LogInformation("Worker {WorkerId} is consuming {Queue}", _workerId, QueueNames.Jobs);
 
-        await Task.Delay(Timeout.Infinite, stoppingToken);
+        try
+        {
+            await Task.Delay(Timeout.Infinite, stoppingToken);
+        }
+        catch (OperationCanceledException)
+        {
+            await DrainAsync(ch, consumerTag);
+        }
     }
 
-    async Task HandleAsync(IChannel ch, BasicDeliverEventArgs ea, CancellationToken ct)
+    /// <summary>
+    /// Dừng có kiểm soát (Ctrl+C, docker compose stop): ngừng nhận job mới, chờ job đang gửi xong và ack.
+    /// Host cho tối đa HostOptions.ShutdownTimeout (mặc định 30 giây); quá hạn thì job chưa ack được broker giao lại.
+    /// </summary>
+    async Task DrainAsync(IChannel ch, string consumerTag)
+    {
+        log.LogInformation("Worker {WorkerId} is stopping, waiting for the current job", _workerId);
+        try
+        {
+            if (ch.IsOpen) await ch.BasicCancelAsync(consumerTag);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning("Cannot cancel consumer: {Message}", ex.Message);
+        }
+        await _processing.WaitAsync();
+        log.LogInformation("Worker {WorkerId} stopped after processing {Count} jobs", _workerId, _processed);
+    }
+
+    async Task HandleAsync(IChannel ch, BasicDeliverEventArgs ea, CancellationToken stoppingToken)
+    {
+        try
+        {
+            await _processing.WaitAsync(stoppingToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return; // Đang dừng: job đã nhận trước (prefetch) nhưng chưa xử lý, không ack để broker giao lại.
+        }
+        try
+        {
+            // Job đã bắt đầu thì làm cho xong, không hủy giữa chừng: hủy lúc gateway có thể đã gửi
+            // sẽ khiến job được giao lại và gửi trùng. Lời gọi gateway đã có deadline nên không treo mãi.
+            await HandleJobAsync(ch, ea, CancellationToken.None);
+            _processed++;
+        }
+        finally
+        {
+            _processing.Release();
+        }
+    }
+
+    async Task HandleJobAsync(IChannel ch, BasicDeliverEventArgs ea, CancellationToken ct)
     {
         NotificationJob? job = null;
         try
@@ -63,10 +117,6 @@ public class JobConsumer(
         try
         {
             await ProcessAsync(ch, ea, job, ct);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            // Worker đang dừng: không ack, broker sẽ giao lại job cho worker khác.
         }
         catch (Exception ex)
         {
