@@ -2,23 +2,27 @@ services:
   postgres:
     image: postgres:17-alpine
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: notification_db
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432" # chỉ mở cho máy local
     volumes:
       - pgdata:/var/lib/postgresql/data
 
   rabbitmq:
     image: rabbitmq:4-management
     hostname: rabbitmq
+    environment:
+      # Tài khoản riêng thay cho guest; ghi đè bằng file .env (xem .env.example).
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-notification}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-notification-local}
     ports:
-      - "5672:5672"   # AMQP
-      - "15672:15672" # Management UI (guest/guest)
+      - "127.0.0.1:5672:5672"   # AMQP
+      - "127.0.0.1:15672:15672" # Management UI
     volumes:
-      - rabbitdata:/var/lib/rabbitmq
+      - rabbitmqdata:/var/lib/rabbitmq
 
 volumes:
   pgdata:
-  rabbitdata:
+  rabbitmqdata:
