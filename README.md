@@ -141,17 +141,19 @@ docker compose run --rm admin-client  # mở Admin Client (Console) trong contai
 |---|---|
 | http://localhost:5080 | Campaign API, SignalR hub `/hubs/campaigns` |
 | `localhost:5090` | Notification Gateway (gRPC, HTTP/2 không TLS) |
-| http://localhost:15672 | RabbitMQ Management UI (guest/guest, chỉ dùng local) |
+| http://localhost:15672 | RabbitMQ Management UI (notification/notification-local, chỉ dùng local) |
 | `localhost:5432` | PostgreSQL, DB `notification_db` (postgres/postgres) |
 
-Thứ tự khởi động: `postgres` và `rabbitmq` `healthy` → `notification-gateway` → `campaign-api` (chờ PostgreSQL rồi tạo
-schema, seed danh bạ) → `notification-worker`. Các service ứng dụng có `restart: unless-stopped`.
+Các cổng chỉ mở cho máy local (`127.0.0.1`); container gọi nhau qua mạng nội bộ bằng tên service, không dùng `localhost`.
+
+Thứ tự khởi động: `postgres`, `rabbitmq` và `notification-gateway` `healthy` → `campaign-api` (chờ PostgreSQL rồi tạo
+schema, seed danh bạ) `healthy` → `notification-worker`, `admin-client`. Các service ứng dụng có `restart: unless-stopped`.
 
 - Tăng số worker: `docker compose up -d --scale notification-worker=3`.
 - Xem log: `docker compose logs -f notification-worker`.
 - Dừng: `docker compose down`; thêm `-v` để xóa dữ liệu và seed lại từ đầu.
-- Mật khẩu và tỉ lệ lỗi giả lập ghi đè được bằng biến môi trường hoặc file `.env`: `POSTGRES_USER`, `POSTGRES_PASSWORD`,
-  `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `GATEWAY_FAILURE_RATE` (mặc định `0.2`). Ví dụ chạy không có lỗi giả lập:
+- Tài khoản, tỉ lệ lỗi giả lập và dạng log ghi đè được bằng biến môi trường hoặc file `.env` (mẫu: [`.env.example`](.env.example)): `POSTGRES_USER`, `POSTGRES_PASSWORD`,
+  `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `GATEWAY_FAILURE_RATE` (mặc định `0.2`), `LOG_FORMAT` (`simple` hoặc `json`). Ví dụ chạy không có lỗi giả lập:
   `$env:GATEWAY_FAILURE_RATE=0; docker compose up -d --build`.
 
 ### Chạy trực tiếp bằng .NET SDK (để debug)
@@ -234,7 +236,8 @@ Tiến độ: Running | Tổng 10 | Pending 1 | Sent 9 | Failed 0
 
 Lỗi từ API được in theo từng trường thay vì JSON thô, ví dụ `Lỗi 400 (BadRequest)` rồi `- recipient: Địa chỉ email không hợp lệ`;
 `409`/`503` in nội dung `detail`. Không gọi được API thì in `Không gọi được API (<địa chỉ>): <lý do>` và quay lại menu.
-SignalR chưa kết nối được thì client vẫn dùng được REST, chỉ mục `8` báo không theo dõi được.
+Mỗi lần gọi API chờ tối đa 15 giây; lệnh đọc (GET) gặp lỗi tạm thời được tự thử lại 3 lần (backoff 1, 2, 4 giây kèm jitter),
+lệnh POST không tự thử lại để tránh tạo trùng chiến dịch. SignalR chưa kết nối được thì client vẫn dùng được REST, chỉ mục `8` báo không theo dõi được.
 
 ### Kịch bản demo
 
@@ -247,7 +250,8 @@ SignalR chưa kết nối được thì client vẫn dùng được REST, chỉ 
 6. Sự cố: `docker compose stop rabbitmq` rồi `start`: worker tự kết nối lại và xử lý tiếp.
    `docker compose stop notification-gateway`: job gặp lỗi tạm thời, giữ `Pending` và được thử lại qua retry queue (5 giây
    một lần, tối đa 3 lần); bật lại gateway kịp thì gửi được, hết lượt thì `Failed` và chạy lại bằng mục `7`.
-   `docker compose stop notification-worker`: API vẫn nhận start (`202`), job nằm chờ trong queue đến khi worker chạy lại.
+   `docker compose stop notification-worker`: worker gửi xong job đang làm rồi mới dừng; API vẫn nhận start (`202`), job nằm
+   chờ trong queue đến khi worker chạy lại.
 
 ## Kiểm thử
 
@@ -261,7 +265,7 @@ Script kiểm tra `/health`, tạo chiến dịch 12 người nhận, gửi th�
 lại `409`), chờ worker xử lý hết, đối chiếu `Sent + Failed = Total`, ít nhất 2 job `Failed` (2 địa chỉ sai của nhóm `LoiTest`)
 và kết quả lọc `deliveries?status=Failed`. Kết thúc bằng `Smoke test passed.` (mã thoát khác 0 nếu có bước sai).
 
-[`docs/test-scenarios.md`](docs/test-scenarios.md) ghi 25 kịch bản đã chạy thật, kèm thao tác và kết quả thực tế:
+[`docs/test-scenarios.md`](docs/test-scenarios.md) ghi 30 kịch bản đã chạy thật, kèm thao tác và kết quả thực tế:
 
 | Nhóm | Kịch bản |
 |---|---|
@@ -270,6 +274,7 @@ và kết quả lọc `deliveries?status=Failed`. Kết thúc bằng `Smoke test
 | Sự cố hạ tầng | Mất RabbitMQ khi đang gửi, start khi RabbitMQ tắt, gateway tắt khi đang gửi |
 | gRPC | Gửi thử, địa chỉ sai, gateway tắt (`503`), gateway chậm hơn deadline (`504`), hủy khi đang gửi thử, thiếu `channel`, metadata tương quan |
 | Realtime | Theo dõi tiến độ qua SignalR |
+| Docker | Healthcheck và thứ tự khởi động, dừng worker có kiểm soát, client thử lại khi API tắt, gọi nhau bằng tên service, log JSON |
 
 Một số lệnh hữu ích khi thử sự cố:
 
@@ -320,7 +325,7 @@ gateway sinh server, API và worker sinh client (Grpc.Tools).
 | `INVALID_ARGUMENT` | Địa chỉ sai định dạng, thiếu `channel` | `Failed` ngay, không thử lại | `400` |
 | `UNAVAILABLE` | Nhà cung cấp/gateway tạm lỗi, gateway tắt | Lỗi tạm thời → retry queue | `503` |
 | `DEADLINE_EXCEEDED` | Quá deadline bên gọi đặt | Lỗi tạm thời → retry queue | `504` |
-| `CANCELLED` | Bên gọi tự hủy (đóng kết nối, worker dừng) | Không ack, job được giao lại | `499` |
+| `CANCELLED` | Bên gọi tự hủy (admin đóng kết nối) | Worker không hủy giữa chừng; nếu gặp thì coi là lỗi tạm thời | `499` |
 
 ## Cơ sở dữ liệu
 
@@ -344,6 +349,7 @@ Khi tạo chiến dịch, người nhận = danh sách nhập tay + danh bạ c�
 | Start một lần | `UPDATE ... WHERE StartedAt IS NULL` nguyên tử; request start thứ hai nhận `409`, không publish trùng | - |
 | Tách rời thời gian | API không chờ worker; worker tắt thì job nằm `Ready` trong queue durable, message persistent | - |
 | Ack sau khi ghi DB | Worker chết trước khi ack → broker giao lại job (`Redelivered=true`, worker ghi log) | - |
+| Dừng có kiểm soát | Nhận tín hiệu dừng, worker ngừng nhận job mới, chờ job đang gửi xong và ack rồi mới thoát (`stop_grace_period` 35 giây) | - |
 | Idempotent consumer | Chỉ xử lý delivery còn `Pending`, job đến lại bị bỏ qua | - |
 | Fair dispatch | `BasicQos` giới hạn job chưa ack mỗi worker | `Worker__PrefetchCount` (5) |
 | Retry có độ trễ | Lỗi tạm thời → retry queue (TTL 5 giây) → queue chính; hết lượt → `Failed`. Lỗi vĩnh viễn → `Failed` ngay | `Worker__MaxAttempts` (3) |
@@ -351,9 +357,10 @@ Khi tạo chiến dịch, người nhận = danh sách nhập tay + danh bạ c�
 | Lỗi hạ tầng khi xử lý | Lỗi DB khi xử lý job: chờ 5 giây rồi `nack(requeue=true)` | - |
 | Chạy lại thủ công | `POST /campaigns/{id}/retry-failed` | - |
 | Deadline / hủy gRPC | Mỗi lời gọi gateway có deadline và `CancellationToken` | `Gateway__TimeoutSeconds` (API 5, worker 10) |
+| Client gọi API | Giới hạn thời gian, retry GET với backoff + jitter, circuit breaker (`Microsoft.Extensions.Http.Resilience`) | - |
 | Mất kết nối RabbitMQ | `AutomaticRecoveryEnabled` + `TopologyRecoveryEnabled`; tiến trình nền thử kết nối lần đầu với backoff 2, 4, 8... tối đa 30 giây | - |
 | PostgreSQL | `EnableRetryOnFailure`; API chờ DB sẵn sàng trước khi tạo schema | - |
-| Docker Compose | Healthcheck PostgreSQL/RabbitMQ, `depends_on: service_healthy`, `restart: unless-stopped` | - |
+| Docker Compose | Healthcheck PostgreSQL/RabbitMQ/gateway/API, `depends_on: service_healthy`, `restart: unless-stopped` | - |
 
 Giới hạn còn lại (gửi trùng nếu worker chết giữa lúc publish retry và ack, TTL retry cố định, gateway chỉ giả lập, gRPC không TLS...)
 ghi ở mục 8 của [docs/architecture.md](docs/architecture.md).
@@ -380,6 +387,8 @@ notification-gateway-1  | 05:37:35 info: Notification.Gateway.GatewayService[0] 
 
 - `GET /health`: `Healthy`; `Degraded` khi mất RabbitMQ (API vẫn đọc và tạo chiến dịch được, `200`); `Unhealthy` khi mất
   PostgreSQL (`503`).
+- Gateway cũng có `/health` (cổng chỉ nhận HTTP/2): `docker compose exec notification-gateway curl --http2-prior-knowledge http://localhost:8080/health`.
+- Log dạng JSON có cấu trúc (mỗi trường như `DeliveryId`, `Recipient` là một thuộc tính): `$env:LOG_FORMAT="json"; docker compose up -d`.
 - RabbitMQ Management UI (http://localhost:15672): số message `Ready`/`Unacked` của từng queue, số consumer, publish thử message.
 - Log gRPC/HttpClient của framework để mức `Warning` cho gọn.
 
@@ -398,6 +407,7 @@ Mọi cấu hình nằm ngoài mã nguồn: `appsettings.json` (giá trị mặc
 | `Gateway__MinSendDelayMs`, `Gateway__MaxSendDelayMs` | Độ trễ giả lập của nhà cung cấp (300, 1000) | Gateway |
 | `Worker__PrefetchCount` | Số job chưa ack tối đa mỗi worker (5) | Worker |
 | `Worker__MaxAttempts` | Số lần thử tối đa với lỗi tạm thời (3) | Worker |
+| `Logging__Console__FormatterName` | Dạng log console: `simple` (mặc định) hoặc `json` | API, Worker, Gateway |
 | `ApiBaseUrl` | Địa chỉ Campaign API (mặc định `http://localhost:5080`) | Admin Client |
 
 ## Cấu trúc thư mục
@@ -406,6 +416,7 @@ Mọi cấu hình nằm ngoài mã nguồn: `appsettings.json` (giá trị mặc
 .
 ├── BulkNotification.slnx
 ├── docker-compose.yml
+├── .env.example                      # Mẫu biến môi trường cho Docker Compose
 ├── src/
 │   ├── Notification.Contracts/       # DTO, job/sự kiện, tên queue, tên sự kiện SignalR, Protos/gateway.proto
 │   ├── Notification.Infrastructure/  # Data/: DbContext, entity, DbSetup; Messaging/: kết nối, topology RabbitMQ
@@ -417,7 +428,7 @@ Mọi cấu hình nằm ngoài mã nguồn: `appsettings.json` (giá trị mặc
 ├── scripts/smoke-test.ps1            # Kiểm thử end-to-end
 └── docs/
     ├── architecture.md               # Thiết kế, luồng xử lý, sự kiện, độ tin cậy, giới hạn
-    └── test-scenarios.md             # 25 kịch bản kiểm thử và kết quả thực tế
+    └── test-scenarios.md             # 30 kịch bản kiểm thử và kết quả thực tế
 ```
 
 ## Tiến độ
