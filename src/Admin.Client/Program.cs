@@ -1,19 +1,22 @@
 ﻿using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http.Resilience;
 using Notification.Contracts;
+using Polly;
 
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 Console.InputEncoding = System.Text.Encoding.UTF8;
 
 // Địa chỉ API lấy từ đối số hoặc biến môi trường, không viết cứng trong mã.
 var apiUrl = args.FirstOrDefault() ?? Environment.GetEnvironmentVariable("ApiBaseUrl") ?? "http://localhost:5080";
-var http = new HttpClient { BaseAddress = new Uri(apiUrl) };
+var http = CreateHttpClient(apiUrl);
 Console.WriteLine($"Admin Client -> {apiUrl}");
 
 // Kết nối SignalR để nhận sự kiện realtime từ Campaign API.
 var hub = new HubConnectionBuilder()
-    .WithUrl(new Uri(http.BaseAddress, HubEvents.HubPath))
+    .WithUrl(new Uri(http.BaseAddress!, HubEvents.HubPath))
     .WithAutomaticReconnect()
     .Build();
 hub.On<CampaignDto>(HubEvents.CampaignCreated, c =>
@@ -79,6 +82,40 @@ while (true)
     {
         Console.WriteLine($"Không gọi được API ({apiUrl}): {ex.Message}");
     }
+    catch (ExecutionRejectedException ex)
+    {
+        // Quá thời gian chờ, hoặc circuit breaker đang ngắt vì API lỗi liên tục.
+        Console.WriteLine($"API tạm thời không phản hồi ({apiUrl}): {ex.Message}");
+    }
+}
+
+// HttpClient có giới hạn thời gian và tự thử lại khi API lỗi tạm thời (mất kết nối, 5xx, quá hạn).
+static HttpClient CreateHttpClient(string baseUrl)
+{
+    var services = new ServiceCollection();
+    services.AddHttpClient("api", c =>
+        {
+            c.BaseAddress = new Uri(baseUrl);
+            c.Timeout = Timeout.InfiniteTimeSpan; // thời gian chờ do chính sách bên dưới quyết định
+        })
+        .AddStandardResilienceHandler(o =>
+        {
+            // Mỗi lần gọi dài hơn deadline 5 giây của gửi thử để nhận được 504 từ API thay vì tự cắt trước.
+            o.AttemptTimeout.Timeout = TimeSpan.FromSeconds(15);
+            o.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(40);
+            o.Retry.MaxRetryAttempts = 3;
+            o.Retry.Delay = TimeSpan.FromSeconds(1);
+            o.Retry.BackoffType = DelayBackoffType.Exponential;
+            o.Retry.UseJitter = true;
+            // Chỉ thử lại GET: thử lại POST có thể tạo trùng chiến dịch.
+            o.Retry.DisableForUnsafeHttpMethods();
+            o.Retry.OnRetry = a =>
+            {
+                Console.WriteLine($"API chưa phản hồi, thử lại lần {a.AttemptNumber + 1}/3...");
+                return ValueTask.CompletedTask;
+            };
+        });
+    return services.BuildServiceProvider().GetRequiredService<IHttpClientFactory>().CreateClient("api");
 }
 
 async Task CreateCampaign()
